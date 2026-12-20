@@ -311,7 +311,7 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
    ========================================================= */
 const APP_ID = "ma-bibliotheque";
 const SCHEMA_VERSION = 1;          // à incrémenter si la structure change (+ migration)
-const APP_VERSION = "1.0";
+const APP_VERSION = "1.1";
 const REMIND_DAYS = 30;
 
 const CATS = { film:{label:"Film", plural:"Films", icon:"🎬"}, serie:{label:"Série", plural:"Séries", icon:"📺"}, livre:{label:"Livre", plural:"Livres", icon:"📖"} };
@@ -769,16 +769,37 @@ async function getJSON(url, ms=9000){
   try{ const r = await fetch(url, {signal:ctl.signal}); if(!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); }
 }
 const big = u => u ? u.replace(/\/\d+x\d+bb\./, "/600x900bb.") : "";
+/* Wikipédia (anglais) : l'image principale de l'article (affiche pour les films, visuel pour les séries) */
+async function wikiCovers(q, descRe){
+  const W = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*";
+  const d = await getJSON(W+"&generator=search&gsrlimit=12&gsrsearch="+encodeURIComponent(q)+"&prop=pageprops|description&ppprop=page_image");
+  const pages = Object.values((d.query||{}).pages||{}).sort((a,b)=>a.index-b.index)
+    .filter(p => p.pageprops && p.pageprops.page_image && descRe.test(p.description||""));
+  if(!pages.length) return [];
+  const files = pages.map(p => "File:"+p.pageprops.page_image.replace(/_/g," "));
+  const im = await getJSON(W+"&prop=imageinfo&iiprop=url&iiurlwidth=600&titles="+encodeURIComponent(files.join("|")));
+  const urls = {};
+  Object.values((im.query||{}).pages||{}).forEach(p => { const ii = (p.imageinfo||[])[0]; if(ii) urls[p.title] = (ii.thumburl||ii.url||"").split("?")[0]; });
+  const norm2 = (im.query && im.query.normalized) || [];
+  return pages.map(p => {
+    let t = "File:"+p.pageprops.page_image.replace(/_/g," ");
+    const n = norm2.find(x=>x.from===t); if(n) t = n.to;
+    const y = ((p.description||"").match(/\b(19|20)\d{2}\b/)||[""])[0];
+    return { title: p.title.replace(/ \((\d{4} )?(film|TV series|American TV series|British TV series|French TV series|miniseries)\)$/i,""), year:y, extra:p.description||"", cover:urls[t]||"" };
+  }).filter(r => r.cover);
+}
 async function searchCovers(cat, q){
   const enc = encodeURIComponent(q);
   const out = [];
   const settle = ps => Promise.allSettled(ps).then(rs => rs.filter(r=>r.status==="fulfilled").map(r=>r.value));
   if(cat==="film"){
-    const rs = await settle(["fr","ca"].map(cc => jsonp("https://itunes.apple.com/search?media=movie&entity=movie&limit=15&country="+cc+"&term="+enc)));
-    rs.forEach(r => (r.results||[]).forEach(x => out.push({ title:x.trackName, year:(x.releaseDate||"").slice(0,4), extra:x.primaryGenreName||"", cover:big(x.artworkUrl100), genre:x.primaryGenreName })));
+    out.push(...await wikiCovers(q+" film", /film|movie/i));
   } else if(cat==="serie"){
-    const rs = await settle(["fr","ca"].map(cc => jsonp("https://itunes.apple.com/search?media=tvShow&entity=tvSeason&limit=20&country="+cc+"&term="+enc)));
-    rs.forEach(r => (r.results||[]).forEach(x => out.push({ title:x.artistName || x.collectionName, year:(x.releaseDate||"").slice(0,4), extra:x.collectionName||"", cover:big(x.artworkUrl100), genre:x.primaryGenreName })));
+    const [w, ...rs] = await Promise.allSettled([wikiCovers(q+" TV series", /series|show|sitcom|drama|miniseries/i),
+      ...["fr","ca"].map(cc => jsonp("https://itunes.apple.com/search?media=tvShow&entity=tvSeason&limit=20&country="+cc+"&term="+enc))]);
+    rs.filter(r=>r.status==="fulfilled").forEach(r => (r.value.results||[]).forEach(x => out.push({ title:x.artistName || x.collectionName, year:(x.releaseDate||"").slice(0,4), extra:x.collectionName||"", cover:big(x.artworkUrl100), genre:x.primaryGenreName })));
+    if(w.status==="fulfilled") out.push(...w.value);
+    if(w.status==="rejected" && rs.every(r=>r.status==="rejected")) throw new Error("réseau");
   } else {
     const rs = await Promise.allSettled([
       getJSON("https://www.googleapis.com/books/v1/volumes?maxResults=20&printType=books&q="+enc),
@@ -798,7 +819,7 @@ async function searchCovers(cat, q){
 function openCoverSearch(f, done){
   const ov = openSheet(head("Trouver une couverture")+
     '<form id="csF" style="display:flex;gap:8px"><input class="inp" id="csQ" type="search" enterkeyhint="search" value="'+esc(f.title)+'" placeholder="Titre'+(f.category==="livre"?" (et auteur·rice)":"")+'"><button class="btn primary" type="submit">Chercher</button></form>'+
-    '<div class="hint" style="font-size:12.5px;color:var(--muted);margin-top:8px">'+(f.category==="livre"?"Sources : Apple Books, Google Livres et Open Library.":"Source : catalogue Apple (iTunes).")+' Touchez une image pour la choisir.</div>'+
+    '<div class="hint" style="font-size:12.5px;color:var(--muted);margin-top:8px">'+(f.category==="livre"?"Sources : Apple Books, Google Livres et Open Library.":f.category==="serie"?"Sources : Apple TV et Wikipédia.":"Source : Wikipédia (affiches).")+' Touchez une image pour la choisir.</div>'+
     '<div id="csR"></div>');
   const R = ov.querySelector("#csR");
   async function run(){
