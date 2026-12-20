@@ -311,7 +311,7 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
    ========================================================= */
 const APP_ID = "ma-bibliotheque";
 const SCHEMA_VERSION = 1;          // à incrémenter si la structure change (+ migration)
-const APP_VERSION = "1.1";
+const APP_VERSION = "1.2";
 const REMIND_DAYS = 30;
 
 const CATS = { film:{label:"Film", plural:"Films", icon:"🎬"}, serie:{label:"Série", plural:"Séries", icon:"📺"}, livre:{label:"Livre", plural:"Livres", icon:"📖"} };
@@ -472,7 +472,6 @@ function coverHTML(i, big){
 function metaLine(i){
   const p = [];
   if(i.category==="livre" && i.author) p.push(i.author);
-  if(i.year) p.push(i.year);
   if(i.category==="serie" && (i.seasonsSeen!=null || i.seasonsTotal!=null)) p.push("S. "+(i.seasonsSeen??"?")+"/"+(i.seasonsTotal??"?"));
   if(i.category!=="livre" || !i.author) { if(i.genres[0]) p.push(i.genres[0]); }
   return p.join(" · ");
@@ -565,7 +564,7 @@ function openDetail(id){
   const facts = [];
   if(i.space==="vus") facts.push(["Statut", STATUS[i.status]]);
   else facts.push(["Priorité", PRIO[i.priority]]);
-  if(i.category==="livre"){ if(i.author) facts.push(["Auteur·rice", i.author]); if(i.pages) facts.push(["Pages", i.pages]); }
+  if(i.category==="livre"){ if(i.author) facts.push(["Auteur·rice", i.author]); }
   if(i.category==="serie"){
     facts.push(["Saisons vues", (i.seasonsSeen??"?")+" / "+(i.seasonsTotal??"?")]);
     let st = SERIES_STATE[i.seriesState];
@@ -573,7 +572,7 @@ function openDetail(id){
     facts.push(["La série", st, true]);
   }
   if(i.space==="vus" && i.finishedAt) facts.push(["Terminé le", fmtDate(i.finishedAt)]);
-  const sub = [CATS[i.category].icon+" "+CATS[i.category].label, i.year].filter(Boolean).join(" · ");
+  const sub = [CATS[i.category].icon+" "+CATS[i.category].label].filter(Boolean).join(" · ");
   const html = head("") +
     '<div class="detail-top"><div class="detail-cover cover">'+coverHTML(i,true)+'</div><div style="min-width:0">'+
       '<h2>'+esc(i.title)+(i.space==="vus"&&i.favorite?' <span style="color:var(--wine2)">♥</span>':'')+'</h2><div class="sub">'+esc(sub)+'</div>'+
@@ -619,8 +618,6 @@ function openForm(item, opts={}){
       (opts.finishing ? "" : '<div class="field"><span class="lbl">Espace</span><div class="seg" data-seg="space"><button type="button" data-v="vus" class="'+(isVus?"on":"")+'">Vus / Lus</button><button type="button" data-v="envies" class="'+(!isVus?"on":"")+'">Liste d\'envies</button></div></div>')+
       '<div class="field"><label for="fTitle">Titre *</label><input class="inp" id="fTitle" name="title" value="'+esc(f.title==="Sans titre"&&isNew?"":f.title)+'" placeholder="Ex. : '+(c==="livre"?"L\'Étranger":c==="serie"?"Fleabag":"Amélie Poulain")+'"><div class="err hidden" id="errTitle">Le titre est obligatoire.</div></div>'+
       (c==="livre" ? '<div class="field"><label for="fAuthor">Auteur·rice</label><input class="inp" id="fAuthor" name="author" value="'+esc(f.author)+'"></div>' : "")+
-      '<div class="two"><div class="field"><label for="fYear">Année</label><input class="inp" id="fYear" name="year" type="number" inputmode="numeric" min="1000" max="2100" value="'+(f.year??"")+'"></div>'+
-      (c==="livre" ? '<div class="field"><label for="fPages">Pages</label><input class="inp" id="fPages" name="pages" type="number" inputmode="numeric" min="1" value="'+(f.pages??"")+'"></div>' : "<div></div>")+'</div>'+
       '<div class="field"><label for="fGenres">Genre(s)</label><input class="inp" id="fGenres" name="genres" value="'+esc(f.genres.join(", "))+'" placeholder="Séparés par des virgules"><div class="sugg" id="gSugg">'+
         genreSugg.map(g=>'<button type="button" data-g="'+esc(g)+'" class="'+(curG.includes(norm(g))?"on":"")+'">'+esc(g)+'</button>').join("")+'</div></div>'+
       (c==="serie" ?
@@ -832,8 +829,7 @@ function openCoverSearch(f, done){
       R.querySelectorAll(".res").forEach(b => b.onclick = () => {
         const r = res[+b.dataset.k];
         f.cover = safeImg(r.cover);
-        if(!f.year && r.year) f.year = +r.year || null;
-        if(f.category==="livre"){ if(!f.author && r.author) f.author = r.author; if(!f.pages && r.pages) f.pages = r.pages; }
+        if(f.category==="livre"){ if(!f.author && r.author) f.author = r.author; }
         if(!f.genres.length && r.genre) f.genres = [r.genre];
         closeSheet(ov); done(); toast("Couverture ajoutée ✓");
       });
@@ -849,7 +845,7 @@ function openCoverSearch(f, done){
 function openFilters(){
   const isVus = ui.space==="vus";
   const genres = allGenres();
-  const sorts = isVus ? ["title","titleDesc","rating","year","finished","added"] : ["prio","title","titleDesc","year","added"];
+  const sorts = isVus ? ["title","titleDesc","rating","finished","added"] : ["prio","title","titleDesc","added"];
   const ov = openSheet(head("Filtres et tri")+
     '<div class="field"><label for="ftSort">Trier par</label><select class="inp" id="ftSort">'+sorts.map(s=>'<option value="'+s+'"'+(ui.sort===s?" selected":"")+'>'+SORT_LABELS[s]+'</option>').join("")+'</select></div>'+
     '<div class="field"><label for="ftGenre">Genre</label><select class="inp" id="ftGenre"><option value="">Tous les genres</option>'+genres.map(g=>'<option'+(norm(ui.genre)===norm(g)?" selected":"")+'>'+esc(g)+'</option>').join("")+'</select></div>'+
@@ -930,7 +926,7 @@ function openMenu(){
   const last = data.settings.lastExportAt;
   const ov = openSheet(head("Ma bibliothèque")+
     '<div class="stats"><div class="stat"><b>'+c("film")+'</b><small>films vus</small></div><div class="stat"><b>'+c("serie")+'</b><small>séries vues</small></div><div class="stat"><b>'+c("livre")+'</b><small>livres lus</small></div>'+
-    '<div class="stat"><b>'+favs+'</b><small>coups de cœur</small></div><div class="stat"><b>'+data.items.filter(i=>i.space==="envies").length+'</b><small>envies</small></div><div class="stat"><b>'+pagesRead.toLocaleString("fr-CA")+'</b><small>pages lues</small></div></div>'+
+    '<div class="stat"><b>'+favs+'</b><small>coups de cœur</small></div><div class="stat"><b>'+data.items.filter(i=>i.space==="envies").length+'</b><small>envies</small></div><div class="stat"><b>'+data.items.length+'</b><small>œuvres au total</small></div></div>'+
     '<div class="menu-list">'+
       '<button class="menu-item" id="mExport"><span class="ic">⬇︎</span><span><b>Exporter mes données</b><small>'+(last ? "Dernière sauvegarde : "+fmtDate(last) : "Aucune sauvegarde pour l'instant")+'</small></span></button>'+
       '<button class="menu-item" id="mImport"><span class="ic">⬆︎</span><span><b>Importer une sauvegarde</b><small>Recharger un fichier .json exporté</small></span></button>'+
